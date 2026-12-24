@@ -378,6 +378,20 @@ export async function createTestOrder(
   return db.select().from(orders).where(eq(orders.id, orderId)).limit(1).then(rows => rows[0]);
 }
 
+export async function cancelTestOrder(openId: string, orderId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+  const order = await db.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, user.id))).limit(1).then(rows => rows[0]);
+  if (!order) throw new Error("ORDER_NOT_FOUND");
+  if (order.status === "CANCELLED") return order;
+  if (order.status !== "RECEIVED") throw new Error("ORDER_CANNOT_BE_CANCELLED");
+  await db.update(orders).set({ status: "CANCELLED", paymentStatus: "TEST_CANCELLED" }).where(and(eq(orders.id, orderId), eq(orders.userId, user.id)));
+  await db.insert(orderEvents).values({ orderId, status: "CANCELLED", label: "Order cancelled", note: "Sandbox order cancelled by the customer. No real payment was charged." });
+  return db.select().from(orders).where(eq(orders.id, orderId)).limit(1).then(rows => rows[0]);
+}
+
 export async function createNotificationLog(input: {
   orderId: number;
   provider: string;

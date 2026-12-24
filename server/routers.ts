@@ -89,6 +89,9 @@ export const appRouter = router({
         phone: z.string().regex(/^\+998 \d{2} \d{3} \d{2} \d{2}$/),
       }))
       .mutation(({ ctx, input }) => db.createTestOrder(ctx.user.openId, input)),
+    cancelTest: protectedProcedure
+      .input(z.object({ orderId: z.number().int().positive() }))
+      .mutation(({ ctx, input }) => db.cancelTestOrder(ctx.user.openId, input.orderId)),
   }),
   admin: router({
     notifications: router({

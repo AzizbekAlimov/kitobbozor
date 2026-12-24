@@ -11,7 +11,9 @@ import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Profile from "./pages/Profile";
 import AdminNotifications from "./pages/AdminNotifications";
+import ProductDetail from "./pages/ProductDetail";
 import { I18nProvider } from "./i18n";
+import { CartProvider } from "./cart";
 
 // NOTE: About pages
 // - When the app has many pages, lazy-load them instead of importing each one above:
@@ -27,6 +29,7 @@ function Router() {
       <Route path={"/login"} component={Login} />
       <Route path={"/register"} component={Login} />
       <Route path={"/profile"} component={Profile} />
+      <Route path={"/books/:slug"} component={ProductDetail} />
       <Route path={"/admin/notifications"} component={AdminNotifications} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
@@ -49,12 +52,14 @@ function App() {
   return (
     <ErrorBoundary>
       <I18nProvider>
-        <ThemeProvider defaultTheme="light">
-          <TooltipProvider>
-            <Toaster />
-            <Router />
-          </TooltipProvider>
-        </ThemeProvider>
+        <CartProvider>
+          <ThemeProvider defaultTheme="light">
+            <TooltipProvider>
+              <Toaster />
+              <Router />
+            </TooltipProvider>
+          </ThemeProvider>
+        </CartProvider>
       </I18nProvider>
     </ErrorBoundary>
   );
