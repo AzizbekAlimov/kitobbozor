@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { toast } from "sonner";
 import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -13,9 +13,10 @@ import Profile from "./pages/Profile";
 import AdminNotifications from "./pages/AdminNotifications";
 import AdminDashboard from "./pages/AdminDashboard";
 import ProductDetail from "./pages/ProductDetail";
-import Library3D from "./pages/Library3D";
 import { I18nProvider } from "./i18n";
 import { CartProvider } from "./cart";
+
+const Library3D = lazy(() => import("./pages/Library3D"));
 
 // NOTE: About pages
 // - When the app has many pages, lazy-load them instead of importing each one above:
@@ -31,7 +32,7 @@ function Router() {
       <Route path={"/login"} component={Login} />
       <Route path={"/register"} component={Login} />
       <Route path={"/profile"} component={Profile} />
-      <Route path={"/library"} component={Library3D} />
+      <Route path={"/library"}><Suspense fallback={<div className="library-loading">Opening the 3D Library…</div>}><Library3D /></Suspense></Route>
       <Route path={"/books/:slug"} component={ProductDetail} />
       <Route path={"/admin"} component={AdminDashboard} />
       <Route path={"/admin/notifications"} component={AdminNotifications} />
