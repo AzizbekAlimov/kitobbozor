@@ -124,11 +124,11 @@ export default function Profile() {
   );
 
   if (!auth.isAuthenticated) return null;
-  if (profile.isLoading || !profile.data) {
-    return <main className="profile-loading"><div className="profile-loading-card"><span className="brand-mark"><BookOpen size={20} /></span><div><strong>Opening your bookshelf…</strong><span>Loading your saved Booklane data.</span></div></div></main>;
-  }
   if (profile.error) {
     return <main className="profile-loading"><div className="profile-loading-card"><ShieldCheck size={22} /><div><strong>We couldn’t open your profile.</strong><span>{profile.error.message}</span></div></div></main>;
+  }
+  if (profile.isLoading || !profile.data) {
+    return <main className="profile-loading"><div className="profile-loading-card"><span className="brand-mark"><BookOpen size={20} /></span><div><strong>Opening your bookshelf…</strong><span>Loading your saved Booklane data.</span></div></div></main>;
   }
 
   const { user, addresses, orders, wishlist, reviews } = profile.data;
