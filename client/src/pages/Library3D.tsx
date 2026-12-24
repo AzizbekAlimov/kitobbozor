@@ -56,6 +56,13 @@ function addLabel(text: string, color: string, position: [number, number, number
   sprite.position.set(...position); sprite.scale.set(4.8, 1.2, 1); parent.add(sprite);
 }
 
+function addChair(parent: THREE.Group, position: [number, number, number], rotationY: number, wood: THREE.Material, upholstery: THREE.Material) {
+  const chair = new THREE.Group(); chair.position.set(...position); chair.rotation.y = rotationY; parent.add(chair);
+  box([0.82, 0.12, 0.78], [0, 0.78, 0], wood, chair);
+  box([0.78, 1.18, 0.12], [0, 1.35, -0.32], upholstery, chair);
+  for (const [x, z] of [[-0.3, -0.25], [0.3, -0.25], [-0.3, 0.25], [0.3, 0.25]] as const) box([0.1, 0.75, 0.1], [x, 0.38, z], wood, chair);
+}
+
 function buildHall(scene: THREE.Scene, lowQuality: boolean) {
   const root = new THREE.Group();
   const collisions: Aabb[] = [];
@@ -65,17 +72,21 @@ function buildHall(scene: THREE.Scene, lowQuality: boolean) {
   const trim = material("#4f3b31", 0.62);
   const ceiling = material("#b9ac98", 0.9);
   box([46, 0.25, 36], [0, -0.15, 0], floor, root);
+  const parquet = material("#8b674b", 0.72);
+  const parquetAlt = material("#76533d", 0.76);
+  for (let z = -16; z <= 16; z += 2) box([45.5, 0.035, 1.86], [0, 0.015, z], z % 4 === 0 ? parquet : parquetAlt, root);
   box([46, 9.5, 0.3], [0, 4.75, -18], wall, root); collisions.push({ minX: -23, maxX: 23, minZ: -18.4, maxZ: -17.4 });
   box([46, 9.5, 0.3], [0, 4.75, 18], wall, root); collisions.push({ minX: -23, maxX: 23, minZ: 17.4, maxZ: 18.4 });
   box([0.3, 9.5, 36], [-23, 4.75, 0], wall, root); collisions.push({ minX: -23.4, maxX: -22.4, minZ: -18, maxZ: 18 });
   box([0.3, 9.5, 36], [23, 4.75, 0], wall, root); collisions.push({ minX: 22.4, maxX: 23.4, minZ: -18, maxZ: 18 });
   for (const z of [-18, 18]) { box([46, 0.45, 0.55], [0, 0.38, z > 0 ? 17.7 : -17.7], trim, root); box([46, 0.35, 0.55], [0, 8.95, z > 0 ? 17.7 : -17.7], trim, root); }
   for (const x of [-23, 23]) { box([0.55, 0.45, 36], [x > 0 ? 22.7 : -22.7, 0.38, 0], trim, root); box([0.55, 0.35, 36], [x > 0 ? 22.7 : -22.7, 8.95, 0], trim, root); }
-  for (let x = -18; x <= 18; x += 6) { box([5.3, 0.18, 5.1], [x, 9.55, -6.5], ceiling, root); box([0.18, 0.22, 5.1], [x + 2.7, 9.65, -6.5], trim, root); }
-  for (const x of [-15, -5, 5, 15]) { box([0.2, 0.25, 6], [x, 9.65, 5], trim, root); }
+  box([46, 0.3, 36], [0, 8.45, 0], ceiling, root);
+  for (let x = -18; x <= 18; x += 6) { box([5.3, 0.18, 5.1], [x, 8.58, -6.5], ceiling, root); box([0.18, 0.22, 5.1], [x + 2.7, 8.7, -6.5], trim, root); }
+  for (const x of [-15, -5, 5, 15]) { box([0.2, 0.25, 6], [x, 8.7, 5], trim, root); }
   addWindow(root, [-11, 0, -17.78]); addWindow(root, [0, 0, -17.78]); addWindow(root, [11, 0, -17.78]); addWindow(root, [-22.78, 0, -7], Math.PI / 2); addWindow(root, [22.78, 0, 7], -Math.PI / 2);
   const bookGeometry = new THREE.BoxGeometry(0.28, 0.9, 0.52);
-  const bookMaterial = new THREE.MeshStandardMaterial({ roughness: 0.82, vertexColors: false });
+  const bookMaterial = new THREE.MeshStandardMaterial({ color: "#b87555", roughness: 0.76, vertexColors: true, emissive: "#6e3828", emissiveIntensity: 0.42 });
   const bookPositions: { position: THREE.Vector3; color: THREE.Color; userData: BookHit }[] = [];
   const shelfMat = material("#4a3528", 0.7);
   const shelfData = [
@@ -89,7 +100,11 @@ function buildHall(scene: THREE.Scene, lowQuality: boolean) {
     box([4.7, 7.6, 0.52], [0, 3.8, 0], shelfMat, group, { minX: shelf.x - 2.4, maxX: shelf.x + 2.4, minZ: shelf.z - 0.75, maxZ: shelf.z + 0.75 });
     for (let row = 0; row < 4; row += 1) {
       box([4.9, 0.14, 0.9], [0, 0.8 + row * 1.65, 0], shelfMat, group);
-      for (let i = 0; i < 11; i += 1) bookPositions.push({ position: new THREE.Vector3(-2 + i * 0.38, 1.25 + row * 1.65, shelf.rot ? shelf.z : shelf.z - 0.38), color: new THREE.Color(["#c97d61", "#6f8f81", "#d0ae75", "#8a6c68", "#55728a"][i % 5]), userData: { title: `${shelf.wing.label} · ${row + 1}-${i + 1}`, wing: shelf.wing.label, shelf: `A-${Math.round(Math.abs(shelf.x))}` } });
+      for (let i = 0; i < 11; i += 1) {
+        const local = new THREE.Vector3(-2 + i * 0.38, 1.25 + row * 1.65, 0.38).applyAxisAngle(new THREE.Vector3(0, 1, 0), shelf.rot);
+        local.x += shelf.x; local.z += shelf.z;
+        bookPositions.push({ position: local, color: new THREE.Color(["#c97d61", "#6f8f81", "#d0ae75", "#8a6c68", "#55728a"][i % 5]), userData: { title: `${shelf.wing.label} · ${row + 1}-${i + 1}`, wing: shelf.wing.label, shelf: `A-${Math.round(Math.abs(shelf.x))}` } });
+      }
     }
     collisions.push({ minX: shelf.x - 2.5, maxX: shelf.x + 2.5, minZ: shelf.z - 0.85, maxZ: shelf.z + 0.85 });
   }
@@ -97,11 +112,13 @@ function buildHall(scene: THREE.Scene, lowQuality: boolean) {
   const temp = new THREE.Object3D();
   bookPositions.forEach((entry, index) => { temp.position.copy(entry.position); temp.updateMatrix(); books.setMatrixAt(index, temp.matrix); books.setColorAt(index, entry.color); });
   books.instanceMatrix.needsUpdate = true; books.instanceColor!.needsUpdate = true; books.userData.bookHits = bookPositions.map(entry => entry.userData); root.add(books);
-  const tableMat = material("#76513a", 0.68); const lampMat = material("#d6ae6c", 0.38, 0.12);
+  const tableMat = material("#76513a", 0.68); const chairMat = material("#96735a", 0.7); const upholstery = material("#d6c5aa", 0.9); const lampMat = material("#d6ae6c", 0.38, 0.12);
   for (const [x, z] of [[-7, 7], [0, 7], [7, 7]] as const) {
     box([3.4, 0.22, 1.5], [x, 1.05, z], tableMat, root, { minX: x - 1.9, maxX: x + 1.9, minZ: z - 1.2, maxZ: z + 1.2 });
-    box([0.18, 1.05, 0.18], [x - 1.35, 0.5, z - 0.5], tableMat, root); box([0.18, 1.05, 0.18], [x + 1.35, 0.5, z + 0.5], tableMat, root);
-    for (const side of [-1, 1]) { box([0.8, 1.5, 0.8], [x + side * 2.1, 0.75, z], tableMat, root, { minX: x + side * 2.5, maxX: x + side * 1.7, minZ: z - 0.5, maxZ: z + 0.5 }); }
+    for (const [legX, legZ] of [[-1.35, -0.5], [1.35, -0.5], [-1.35, 0.5], [1.35, 0.5]] as const) box([0.16, 1.05, 0.16], [x + legX, 0.5, z + legZ], tableMat, root);
+    addChair(root, [x - 2.1, 0, z], -Math.PI / 2, chairMat, upholstery); addChair(root, [x + 2.1, 0, z], Math.PI / 2, chairMat, upholstery);
+    if (!lowQuality) { addChair(root, [x - 0.9, 0, z - 1.35], 0, chairMat, upholstery); addChair(root, [x + 0.9, 0, z - 1.35], 0, chairMat, upholstery); }
+    collisions.push({ minX: x - 2.55, maxX: x + 2.55, minZ: z - 1.8, maxZ: z + 1.8 });
     const lamp = new THREE.PointLight("#f6c77f", 3.2, 5, 2); lamp.position.set(x, 2.1, z); root.add(lamp); const shade = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.45, 16), lampMat); shade.position.set(x, 1.7, z); root.add(shade);
   }
   addLabel("Grand Atrium", "#c98463", [0, 7.4, 0], root); addLabel("Fiction Wing", "#6f8f81", [-15, 7.4, -8], root); addLabel("Rare Books Vault", "#d0ae75", [0, 7.4, 15], root);
