@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
 
-const { listNotificationLogs } = vi.hoisted(() => ({ listNotificationLogs: vi.fn() }));
+const { listNotificationLogs, getAdminOverview } = vi.hoisted(() => ({ listNotificationLogs: vi.fn(), getAdminOverview: vi.fn() }));
 
 vi.mock("./db", () => ({
   listNotificationLogs,
+  getAdminOverview,
 }));
 
 type User = NonNullable<TrpcContext["user"]>;
@@ -27,7 +28,7 @@ function makeContext(user: User | null): TrpcContext {
 function makeUser(overrides: Partial<User> = {}): User {
   return {
     id: 1,
-    openId: "admin-user",
+    openId: "buyer-user",
     email: "admin@example.com",
     name: "Admin User",
     avatarUrl: null,
@@ -47,6 +48,7 @@ function makeUser(overrides: Partial<User> = {}): User {
 
 describe("admin.notifications.list", () => {
   beforeEach(() => {
+    vi.stubEnv("OWNER_OPEN_ID", "owner-user");
     listNotificationLogs.mockReset();
     listNotificationLogs.mockResolvedValue(logs);
   });
@@ -65,10 +67,17 @@ describe("admin.notifications.list", () => {
     expect(listNotificationLogs).not.toHaveBeenCalled();
   });
 
+  it("rejects an ADMIN whose identity is not the configured creator", async () => {
+    const caller = appRouter.createCaller(makeContext(makeUser({ accountRole: "ADMIN", role: "admin" })));
+
+    await expect(caller.admin.notifications.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(listNotificationLogs).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ["accountRole", makeUser({ accountRole: "ADMIN" })],
-    ["legacy role", makeUser({ role: "admin" })],
-  ])("allows admins authenticated through %s", async (_label, user) => {
+    ["accountRole", makeUser({ openId: "owner-user", accountRole: "ADMIN" })],
+    ["legacy role", makeUser({ openId: "owner-user", role: "admin", accountRole: "ADMIN" })],
+  ])("allows the configured creator authenticated through %s", async (_label, user) => {
     const caller = appRouter.createCaller(makeContext(user));
 
     const result = await caller.admin.notifications.list();
@@ -78,7 +87,7 @@ describe("admin.notifications.list", () => {
   });
 
   it("filters by provider and status after loading the bounded log set", async () => {
-    const caller = appRouter.createCaller(makeContext(makeUser({ accountRole: "ADMIN" })));
+    const caller = appRouter.createCaller(makeContext(makeUser({ openId: "owner-user", accountRole: "ADMIN" })));
 
     const result = await caller.admin.notifications.list({ provider: "eskiz", status: "SENT", limit: 25 });
 
@@ -87,7 +96,7 @@ describe("admin.notifications.list", () => {
   });
 
   it("accepts provider-only and status-only filters", async () => {
-    const caller = appRouter.createCaller(makeContext(makeUser({ accountRole: "ADMIN" })));
+    const caller = appRouter.createCaller(makeContext(makeUser({ openId: "owner-user", accountRole: "ADMIN" })));
 
     await expect(caller.admin.notifications.list({ provider: "telegram" })).resolves.toEqual([logs[1]]);
     await expect(caller.admin.notifications.list({ status: "SKIPPED" })).resolves.toEqual([logs[2]]);
@@ -97,14 +106,14 @@ describe("admin.notifications.list", () => {
     ["provider", { provider: "smtp" }],
     ["status", { status: "DELIVERED" }],
   ])("rejects an invalid %s filter value", async (_label, input) => {
-    const caller = appRouter.createCaller(makeContext(makeUser({ accountRole: "ADMIN" })));
+    const caller = appRouter.createCaller(makeContext(makeUser({ openId: "owner-user", accountRole: "ADMIN" })));
 
     await expect(caller.admin.notifications.list(input as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(listNotificationLogs).not.toHaveBeenCalled();
   });
 
   it.each([0, 501, -1])("rejects an out-of-range limit: %s", async limit => {
-    const caller = appRouter.createCaller(makeContext(makeUser({ accountRole: "ADMIN" })));
+    const caller = appRouter.createCaller(makeContext(makeUser({ openId: "owner-user", accountRole: "ADMIN" })));
 
     await expect(caller.admin.notifications.list({ limit })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(listNotificationLogs).not.toHaveBeenCalled();

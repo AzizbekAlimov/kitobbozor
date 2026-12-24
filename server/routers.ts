@@ -4,7 +4,7 @@ import { z } from "zod";
 import * as db from "./db";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { creatorAdminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 
 const addressInput = z.object({
   label: z.string().trim().min(1).max(64),
@@ -88,13 +88,13 @@ export const appRouter = router({
       .mutation(({ ctx, input }) => db.cancelTestOrder(ctx.user.openId, input.orderId)),
   }),
   admin: router({
-    me: adminProcedure.query(({ ctx }) => ({
+    me: creatorAdminProcedure.query(({ ctx }) => ({
       isAdmin: true as const,
       role: ctx.user!.accountRole || (ctx.user!.role === "admin" ? "ADMIN" : "BUYER"),
     })),
-    overview: adminProcedure.query(() => db.getAdminOverview()),
+    overview: creatorAdminProcedure.query(() => db.getAdminOverview()),
     notifications: router({
-      list: adminProcedure
+      list: creatorAdminProcedure
         .input(z.object({
           provider: z.enum(["all", "eskiz", "telegram"]).default("all"),
           status: z.enum(["all", "PENDING", "SENT", "FAILED", "SKIPPED"]).default("all"),
