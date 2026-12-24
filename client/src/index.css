@@ -217,3 +217,24 @@ section[id] { scroll-margin-top: 88px; }
 @media (max-width: 767px) { .library-3d-main { grid-template-columns:1fr; }.library-3d-rail { position:absolute; inset:auto 0 0; max-height:min(72dvh,620px); border-left:0; border-top:1px solid rgba(220,226,208,.13); transition:transform .25s ease; }.library-3d-rail.closed { transform:translateY(105%); }.library-3d-rail.open { transform:translateY(0); }.library-drawer-toggle { display:grid; place-items:center; }.library-rail-card { margin:0 0 12px; } }
 @media (max-width: 767px) { .library-3d-header { align-items:flex-start; flex-wrap:wrap; gap:8px; padding-left:12px; padding-right:12px; }.library-back { order:2; }.library-3d-title { order:1; width:calc(100% - 116px); }.library-quality { order:3; margin-left:auto; }.library-3d-hud { top:10px; left:12px; right:12px; flex-direction:column; gap:4px; }.library-wing-switcher { left:12px; bottom:calc(12px + env(safe-area-inset-bottom)); }.library-wing-switcher button { padding:7px 8px; font-size:9px; }.library-wing-switcher button:nth-child(n+4) { display:none; }.library-touch-pad { right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); }.library-3d-footer { min-height:42px; }.avatar-studio { grid-template-columns:88px 1fr; } }
 @media (max-width: 420px) { .library-3d-title h1 { font-size:21px; }.library-3d-title>div>span { font-size:7px; }.library-quality span { display:none; }.library-3d-rail { padding:12px; }.library-rail-card { padding:14px; }.library-intro h2 { font-size:27px; } }
+
+
+/* Avatar Studio: real-time GLB turntable with articulated fallback */
+.library-avatar .avatar-studio { display:grid; grid-template-columns:1fr; gap:10px; margin:14px 0 10px; }
+.avatar-preview-shell { position:relative; min-height:236px; overflow:hidden; border:1px solid rgba(219,232,217,.2); border-radius:12px; background:radial-gradient(circle at 50% 22%,#e4ede3 0,#b7cbb8 58%,#789783 100%); cursor:grab; touch-action:none; }
+.avatar-preview-shell:active { cursor:grabbing; }
+.avatar-preview-shell canvas { position:absolute; inset:0; z-index:2; display:block; width:100%; height:100%; }
+.library-avatar .avatar-reference { position:absolute; inset:0; z-index:1; width:100%; height:100%; object-fit:cover; object-position:left 18%; opacity:.23; filter:saturate(.74) contrast(.92); transition:opacity .25s ease; }
+.avatar-preview-shell.model-ready .avatar-reference { opacity:0; }
+.avatar-model-status { position:absolute; left:10px; top:10px; z-index:4; display:inline-flex; align-items:center; gap:5px; padding:5px 7px; border:1px solid rgba(255,255,255,.25); border-radius:999px; background:rgba(21,48,37,.72); color:#e3efe0; font-size:8px; font-weight:800; letter-spacing:.04em; backdrop-filter:blur(8px); }
+.avatar-model-status.ready { background:rgba(57,105,73,.78); color:#e7f4e5; }
+.avatar-model-status.fallback { background:rgba(92,68,48,.74); color:#fff1dc; }
+.avatar-turntable-hint { position:absolute; right:10px; bottom:10px; z-index:4; padding:5px 7px; border-radius:6px; background:rgba(21,48,37,.58); color:#e1ebe0; font-size:8px; pointer-events:none; }
+.avatar-studio-controls { display:flex; flex-direction:column; gap:8px; }
+.library-avatar .avatar-gender-tabs,.library-avatar .avatar-tabs { position:relative; z-index:5; }
+.library-avatar .avatar-gender-tabs button,.library-avatar .avatar-tabs button { min-height:26px; transition:background .2s ease,color .2s ease,border-color .2s ease,transform .2s ease; }
+.library-avatar .avatar-gender-tabs button:hover,.library-avatar .avatar-tabs button:hover { transform:translateY(-1px); color:#fff; border-color:#de7960; }
+.library-avatar .avatar-controls { grid-column:auto; display:flex; gap:6px; padding:8px 9px; border:1px solid rgba(219,232,217,.12); border-radius:8px; background:rgba(20,41,32,.3); }
+.library-avatar .avatar-controls span { color:#c5d7c3; font-size:9px; font-weight:750; }
+.library-avatar .avatar-controls input { width:100%; height:12px; margin:0; accent-color:#de7960; }
+@media (max-width:767px) { .avatar-preview-shell { min-height:214px; }.library-avatar .avatar-studio { gap:8px; } }
