@@ -4,7 +4,7 @@ import { z } from "zod";
 import * as db from "./db";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 
 const addressInput = z.object({
   label: z.string().trim().min(1).max(64),
@@ -21,12 +21,6 @@ const profileUpdateInput = z.object({
   phone: z.string().trim().max(32).optional(),
   avatarUrl: z.string().trim().url().or(z.literal("")).optional(),
 });
-
-function requireAdmin(user: { accountRole?: string | null; role?: string | null } | null | undefined) {
-  if (!user || (user.accountRole !== "ADMIN" && user.role !== "admin")) {
-    throw new TRPCError({ code: "FORBIDDEN", message: "Admin access required" });
-  }
-}
 
 export const appRouter = router({
   system: systemRouter,
@@ -94,15 +88,19 @@ export const appRouter = router({
       .mutation(({ ctx, input }) => db.cancelTestOrder(ctx.user.openId, input.orderId)),
   }),
   admin: router({
+    me: adminProcedure.query(({ ctx }) => ({
+      isAdmin: true as const,
+      role: ctx.user!.accountRole || (ctx.user!.role === "admin" ? "ADMIN" : "BUYER"),
+    })),
+    overview: adminProcedure.query(() => db.getAdminOverview()),
     notifications: router({
-      list: protectedProcedure
+      list: adminProcedure
         .input(z.object({
           provider: z.enum(["all", "eskiz", "telegram"]).default("all"),
           status: z.enum(["all", "PENDING", "SENT", "FAILED", "SKIPPED"]).default("all"),
           limit: z.number().int().min(1).max(500).default(100),
         }).default({ provider: "all", status: "all", limit: 100 }))
         .query(async ({ ctx, input }) => {
-          requireAdmin(ctx.user);
           const logs = await db.listNotificationLogs(input.limit);
           return logs.filter(log => (input.provider === "all" || log.provider === input.provider) && (input.status === "all" || log.status === input.status));
         }),

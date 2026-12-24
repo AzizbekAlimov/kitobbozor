@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sum } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import {
@@ -443,6 +443,25 @@ export async function listNotificationLogs(limit = 100) {
   const db = await getDb();
   if (!db) return [];
   return db.select().from(notificationLogs).orderBy(desc(notificationLogs.createdAt)).limit(Math.min(Math.max(limit, 1), 500));
+}
+
+export async function getAdminOverview() {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const [[userCount], [orderCount], [notificationCount], [sandboxSales]] = await Promise.all([
+    db.select({ value: count() }).from(users),
+    db.select({ value: count() }).from(orders),
+    db.select({ value: count() }).from(notificationLogs),
+    db.select({ value: sum(orders.totalAmount) }).from(orders).where(eq(orders.paymentStatus, "TEST_PAID")),
+  ]);
+  return {
+    users: Number(userCount?.value ?? 0),
+    orders: Number(orderCount?.value ?? 0),
+    notifications: Number(notificationCount?.value ?? 0),
+    sandboxSales: Number(sandboxSales?.value ?? 0),
+    currency: "UZS",
+    paymentMode: "sandbox" as const,
+  };
 }
 
 export async function getProfileData(openId: string) {

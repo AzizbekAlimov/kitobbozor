@@ -159,7 +159,7 @@ export default function Profile() {
     <main className="profile-shell">
       <header className="profile-topbar">
         <Link href="/" className="brand"><span className="brand-mark"><BookOpen size={19} /></span><span>booklane</span></Link>
-        <div className="profile-topbar-right"><LanguageSwitcher /><span className="profile-role"><BadgeCheck size={14} /> {role}</span><Link href="/" className="profile-home-link">{t("marketplace")}</Link></div>
+        <div className="profile-topbar-right"><LanguageSwitcher /><span className="profile-role"><BadgeCheck size={14} /> {role}</span>{role === "ADMIN" && <Link href="/admin" className="profile-admin-link">Admin dashboard</Link>}<Link href="/" className="profile-home-link">{t("marketplace")}</Link></div>
       </header>
       <div className="profile-layout">
         <aside className="profile-sidebar">

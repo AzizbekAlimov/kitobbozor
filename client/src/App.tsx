@@ -11,6 +11,7 @@ import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Profile from "./pages/Profile";
 import AdminNotifications from "./pages/AdminNotifications";
+import AdminDashboard from "./pages/AdminDashboard";
 import ProductDetail from "./pages/ProductDetail";
 import { I18nProvider } from "./i18n";
 import { CartProvider } from "./cart";
@@ -30,6 +31,7 @@ function Router() {
       <Route path={"/register"} component={Login} />
       <Route path={"/profile"} component={Profile} />
       <Route path={"/books/:slug"} component={ProductDetail} />
+      <Route path={"/admin"} component={AdminDashboard} />
       <Route path={"/admin/notifications"} component={AdminNotifications} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}

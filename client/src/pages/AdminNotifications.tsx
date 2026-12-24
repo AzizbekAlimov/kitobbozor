@@ -18,9 +18,12 @@ export default function AdminNotifications() {
   const auth = useAuth({ redirectOnUnauthenticated: true, redirectPath: "/login" });
   const [provider, setProvider] = useState<ProviderFilter>("all");
   const [status, setStatus] = useState<StatusFilter>("all");
-  const logs = trpc.admin.notifications.list.useQuery({ provider, status, limit: 200 }, { enabled: auth.isAuthenticated, retry: false });
+  const access = trpc.admin.me.useQuery(undefined, { enabled: auth.isAuthenticated, retry: false });
+  const logs = trpc.admin.notifications.list.useQuery({ provider, status, limit: 200 }, { enabled: access.data?.isAdmin === true, retry: false });
 
   if (!auth.isAuthenticated) return null;
+  if (access.isLoading) return <main className="admin-loading"><div className="admin-loading-card"><ShieldCheck size={20} /><span>Checking admin access…</span></div></main>;
+  if (access.error || !access.data?.isAdmin) return <main className="admin-loading"><div className="admin-denied"><XCircle size={30} /><h1>Admin access required</h1><p>This protected operations page is available only to Booklane administrators.</p><Link href="/profile" className="save-button">Return to profile</Link></div></main>;
   if (logs.isLoading) return <main className="admin-loading"><div className="admin-loading-card"><Bell size={20} /><span>Loading notification logs…</span></div></main>;
 
   return (
@@ -30,7 +33,7 @@ export default function AdminNotifications() {
         <div className="admin-topbar-actions"><Link href="/profile" className="admin-link">Profile</Link><Link href="/" className="admin-link">Marketplace</Link></div>
       </header>
       <div className="admin-content">
-        <div className="admin-heading"><div><Link href="/profile" className="admin-back"><ArrowLeft size={14} /> Back to profile</Link><span className="kicker">Operations</span><h1>Notification logs.</h1><p>Monitor Eskiz SMS and Telegram delivery attempts without exposing secrets.</p></div><div className="admin-heading-icon"><Bell size={25} /></div></div>
+        <div className="admin-heading"><div><Link href="/admin" className="admin-back"><ArrowLeft size={14} /> Admin dashboard</Link><span className="kicker">Operations</span><h1>Notification logs.</h1><p>Monitor Eskiz SMS and Telegram delivery attempts without exposing secrets.</p></div><div className="admin-heading-icon"><Bell size={25} /></div></div>
         <section className="admin-summary"><div><strong>{logs.data?.length ?? 0}</strong><span>Visible records</span></div><div><strong>{logs.data?.filter(log => log.status === "SENT").length ?? 0}</strong><span>Sent</span></div><div><strong>{logs.data?.filter(log => log.status === "FAILED").length ?? 0}</strong><span>Failed</span></div><div><strong>{logs.data?.filter(log => log.status === "SKIPPED").length ?? 0}</strong><span>Skipped</span></div></section>
         <section className="admin-panel">
           <div className="admin-panel-head"><div><span className="panel-kicker">Delivery history</span><h2>Provider activity.</h2></div><div className="admin-filters"><Filter size={14} /><select aria-label="Filter by provider" value={provider} onChange={event => setProvider(event.target.value as ProviderFilter)}><option value="all">All providers</option><option value="eskiz">Eskiz SMS</option><option value="telegram">Telegram</option></select><select aria-label="Filter by status" value={status} onChange={event => setStatus(event.target.value as StatusFilter)}><option value="all">All statuses</option><option value="SENT">Sent</option><option value="FAILED">Failed</option><option value="SKIPPED">Skipped</option><option value="PENDING">Pending</option></select></div></div>
