@@ -1,28 +1,110 @@
 import { COOKIE_NAME } from "@shared/const";
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import * as db from "./db";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { publicProcedure, router } from "./_core/trpc";
+import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+
+const addressInput = z.object({
+  label: z.string().trim().min(1).max(64),
+  region: z.string().trim().min(1).max(80),
+  city: z.string().trim().min(1).max(100),
+  street: z.string().trim().min(1).max(180),
+  building: z.string().trim().min(1).max(80),
+  postalCode: z.string().trim().max(20).optional(),
+  isDefault: z.boolean().default(false),
+});
+
+const profileUpdateInput = z.object({
+  name: z.string().trim().min(2).max(120),
+  phone: z.string().trim().max(32).optional(),
+  avatarUrl: z.string().trim().url().or(z.literal("")).optional(),
+});
+
+function requireAdmin(user: { accountRole?: string | null; role?: string | null } | null | undefined) {
+  if (!user || (user.accountRole !== "ADMIN" && user.role !== "admin")) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Admin access required" });
+  }
+}
 
 export const appRouter = router({
-    // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      return {
-        success: true,
-      } as const;
+      return { success: true } as const;
     }),
   }),
 
-  // TODO: add feature routers here, e.g.
-  // todo: router({
-  //   list: protectedProcedure.query(({ ctx }) =>
-  //     db.getUserTodos(ctx.user.id)
-  //   ),
-  // }),
+  profile: router({
+    get: protectedProcedure.query(({ ctx }) => db.getProfileData(ctx.user.openId)),
+    updatePersonalInfo: protectedProcedure
+      .input(profileUpdateInput)
+      .mutation(({ ctx, input }) => db.updateUserProfile(ctx.user.openId, {
+        name: input.name,
+        phone: input.phone || null,
+        avatarUrl: input.avatarUrl || null,
+      })),
+    addAddress: protectedProcedure
+      .input(addressInput)
+      .mutation(({ ctx, input }) => db.addAddress(ctx.user.openId, input)),
+    updateAddress: protectedProcedure
+      .input(z.object({ id: z.number().int().positive(), address: addressInput }))
+      .mutation(({ ctx, input }) => db.updateAddress(ctx.user.openId, input.id, input.address)),
+    setDefaultAddress: protectedProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(({ ctx, input }) => db.setDefaultAddress(ctx.user.openId, input.id)),
+    deleteAddress: protectedProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(({ ctx, input }) => db.deleteAddress(ctx.user.openId, input.id)),
+    saveAvatar: protectedProcedure
+      .input(z.object({
+        displayName: z.string().trim().min(2).max(80),
+        skinTone: z.string().trim().min(1).max(32),
+        hairColor: z.string().trim().min(1).max(32),
+        outfitColor: z.string().trim().min(1).max(32),
+      }))
+      .mutation(({ ctx, input }) => db.saveLibraryAvatar(ctx.user.openId, input)),
+    unlinkGoogle: protectedProcedure.mutation(async ({ ctx }) => {
+      try {
+        await db.unlinkConnectedAccount(ctx.user.openId, "google");
+        return { success: true } as const;
+      } catch (error) {
+        if (error instanceof Error && error.message === "PRIMARY_ACCOUNT") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Your Google identity is the only sign-in method on this account." });
+        }
+        throw error;
+      }
+    }),
+  }),
+  orders: router({
+    createTest: protectedProcedure
+      .input(z.object({
+        region: z.string().trim().min(1).max(80),
+        totalAmount: z.number().int().positive(),
+        paymentMethod: z.enum(["payme", "click", "uzumpay"]),
+        phone: z.string().regex(/^\+998 \d{2} \d{3} \d{2} \d{2}$/),
+      }))
+      .mutation(({ ctx, input }) => db.createTestOrder(ctx.user.openId, input)),
+  }),
+  admin: router({
+    notifications: router({
+      list: protectedProcedure
+        .input(z.object({
+          provider: z.enum(["all", "eskiz", "telegram"]).default("all"),
+          status: z.enum(["all", "PENDING", "SENT", "FAILED", "SKIPPED"]).default("all"),
+          limit: z.number().int().min(1).max(500).default(100),
+        }).default({ provider: "all", status: "all", limit: 100 }))
+        .query(async ({ ctx, input }) => {
+          requireAdmin(ctx.user);
+          const logs = await db.listNotificationLogs(input.limit);
+          return logs.filter(log => (input.provider === "all" || log.provider === input.provider) && (input.status === "all" || log.status === input.status));
+        }),
+    }),
+  }),
 });
 
 export type AppRouter = typeof appRouter;

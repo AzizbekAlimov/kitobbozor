@@ -1,1 +1,1 @@
-{"routes":[{"path":"/","title":"Booklane — The Living Library"}]}
+{"routes":[{"path":"/","title":"Booklane — The Living Library"},{"path":"/login","title":"Booklane — Sign in"},{"path":"/register","title":"Booklane — Create an account"},{"path":"/profile","title":"Booklane — Profile"},{"path":"/admin/notifications","title":"Booklane — Notification logs"}]}

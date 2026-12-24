@@ -33,7 +33,7 @@ const DELETE_USER_PATH = `/webdev.v1.WebDevAuthPublicService/DeleteUser`;
 
 /** A signed-in identity: the platform's user info, or what another identity provider's callback supplies. */
 export type OAuthUser = Pick<GetUserInfoResponse, "openId"> &
-  Partial<Pick<GetUserInfoResponse, "name" | "email" | "loginMethod" | "platform" | "teamRole">>;
+  Partial<Pick<GetUserInfoResponse, "name" | "email" | "loginMethod" | "platform" | "teamRole" | "picture">>;
 
 export type ClientAssertion = {
   clientAssertionType: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
@@ -222,6 +222,7 @@ export class SDKServer {
           name: userInfo.name || null,
           email: userInfo.email ?? null,
           loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
+          ...(userInfo.picture ? { avatarUrl: userInfo.picture } : {}),
           teamRole,
           lastSignedIn: new Date(),
         });
@@ -594,6 +595,7 @@ export class SDKServer {
               name: userInfo.name || null,
               email: userInfo.email ?? null,
               loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
+              ...(userInfo.picture ? { avatarUrl: userInfo.picture } : {}),
               teamRole,
               lastSignedIn: signedInAt,
             });
@@ -686,6 +688,11 @@ function buildCronUser(
     loginMethod: null,
     teamRole: null,
     role: "user",
+    accountRole: "BUYER",
+    avatarUrl: null,
+    phone: null,
+    phoneVerified: false,
+    avatarDisplayName: null,
     createdAt: now,
     updatedAt: now,
     lastSignedIn: now,
