@@ -5,6 +5,9 @@ import {
   connectedAccounts,
   InsertUser,
   libraryAvatars,
+  listings,
+  locations,
+  listingImages,
   notificationLogs,
   orderEvents,
   orders,
@@ -491,4 +494,113 @@ export async function updateUserTeamRoleLegacy(
   lastSignedIn: Date,
 ) {
   return updateUserTeamRole(openId, expectedRole, teamRole, lastSignedIn);
+}
+
+export type ListingWriteInput = {
+  title: string;
+  author: string;
+  edition?: string | null;
+  condition: "NEW" | "LIKE_NEW" | "USED";
+  description?: string | null;
+  priceAmount: number;
+  currency: "UZS" | "USD";
+  locationId: number;
+  sellerName: string;
+  sellerPhone: string;
+};
+
+async function getSellerByOpenId(openId: string) {
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+  if (user.accountRole !== "SELLER" && user.accountRole !== "ADMIN") throw new Error("SELLER_ROLE_REQUIRED");
+  return user;
+}
+
+export async function listMarketplaceLocations(region?: string) {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(locations).where(region ? eq(locations.region, region) : undefined).orderBy(locations.region, locations.city);
+}
+
+export async function listSellerListings(openId: string, status?: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "SOLD" | "ARCHIVED" | "REJECTED") {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const seller = await getSellerByOpenId(openId);
+  const filters = status ? and(eq(listings.sellerId, seller.id), eq(listings.status, status)) : eq(listings.sellerId, seller.id);
+  const rows = await db.select().from(listings).where(filters).orderBy(desc(listings.updatedAt));
+  return Promise.all(rows.map(async listing => ({
+    ...listing,
+    images: await db.select().from(listingImages).where(eq(listingImages.listingId, listing.id)).orderBy(listingImages.sortOrder),
+  })));
+}
+
+export async function createListingDraft(openId: string, input: ListingWriteInput) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const seller = await getSellerByOpenId(openId);
+  const inserted = await db.insert(listings).values({
+    ...input,
+    edition: input.edition ?? null,
+    description: input.description ?? null,
+    sellerId: seller.id,
+    phoneVerified: seller.phoneVerified,
+    status: "DRAFT",
+  });
+  const id = getInsertId(inserted);
+  return db.select().from(listings).where(eq(listings.id, id)).limit(1).then(rows => rows[0]);
+}
+
+export async function updateSellerListing(openId: string, listingId: number, input: Partial<ListingWriteInput>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const seller = await getSellerByOpenId(openId);
+  const current = await db.select().from(listings).where(and(eq(listings.id, listingId), eq(listings.sellerId, seller.id))).limit(1).then(rows => rows[0]);
+  if (!current || current.deletedAt) throw new Error("LISTING_NOT_FOUND");
+  if (current.status === "SOLD") throw new Error("SOLD_LISTING_READ_ONLY");
+  await db.update(listings).set(input).where(and(eq(listings.id, listingId), eq(listings.sellerId, seller.id)));
+  return db.select().from(listings).where(eq(listings.id, listingId)).limit(1).then(rows => rows[0]);
+}
+
+export async function submitListingForModeration(openId: string, listingId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const seller = await getSellerByOpenId(openId);
+  const listing = await db.select().from(listings).where(and(eq(listings.id, listingId), eq(listings.sellerId, seller.id))).limit(1).then(rows => rows[0]);
+  if (!listing || listing.deletedAt) throw new Error("LISTING_NOT_FOUND");
+  if (!seller.phoneVerified || !listing.phoneVerified) throw new Error("PHONE_VERIFICATION_REQUIRED");
+  const images = await db.select({ id: listingImages.id }).from(listingImages).where(eq(listingImages.listingId, listingId)).limit(1);
+  if (images.length === 0) throw new Error("LISTING_IMAGE_REQUIRED");
+  await db.update(listings).set({ status: "PENDING_REVIEW", moderationNote: null }).where(and(eq(listings.id, listingId), eq(listings.sellerId, seller.id)));
+  return db.select().from(listings).where(eq(listings.id, listingId)).limit(1).then(rows => rows[0]);
+}
+
+export async function transitionSellerListing(openId: string, listingId: number, status: "SOLD" | "ARCHIVED") {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const seller = await getSellerByOpenId(openId);
+  const result = await db.update(listings).set({ status }).where(and(eq(listings.id, listingId), eq(listings.sellerId, seller.id), isNull(listings.deletedAt)));
+  if (getAffectedRows(result) !== 1) throw new Error("LISTING_NOT_FOUND");
+  return db.select().from(listings).where(eq(listings.id, listingId)).limit(1).then(rows => rows[0]);
+}
+
+export async function softDeleteSellerListing(openId: string, listingId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const seller = await getSellerByOpenId(openId);
+  const result = await db.update(listings).set({ status: "ARCHIVED", deletedAt: new Date() }).where(and(eq(listings.id, listingId), eq(listings.sellerId, seller.id), isNull(listings.deletedAt)));
+  if (getAffectedRows(result) !== 1) throw new Error("LISTING_NOT_FOUND");
+  return { success: true as const };
+}
+
+export async function getPublicListing(listingId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const listing = await db.select().from(listings).where(and(eq(listings.id, listingId), eq(listings.status, "ACTIVE"), isNull(listings.deletedAt))).limit(1).then(rows => rows[0]);
+  if (!listing) return undefined;
+  await db.update(listings).set({ viewCount: listing.viewCount + 1 }).where(eq(listings.id, listingId));
+  return {
+    ...listing,
+    images: await db.select().from(listingImages).where(eq(listingImages.listingId, listingId)).orderBy(listingImages.sortOrder),
+    location: await db.select().from(locations).where(eq(locations.id, listing.locationId)).limit(1).then(rows => rows[0]),
+  };
 }
