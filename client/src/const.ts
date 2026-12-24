@@ -46,10 +46,10 @@ export const loginErrorMessage = () => {
 // frame, which is what the embedded Preview is, and a tab opened from that
 // frame cannot reach the Preview either. So in a frame these sign-ins do not
 // start: the page returns with open_in_new_tab, which asks for a new tab.
-export const startLogin = (provider?: "manus" | "google" | "microsoft" | "github") => {
+export const startLogin = (provider?: "manus" | "google" | "microsoft" | "github", returnTo: "/" | "/profile" = "/") => {
   if (provider === "google" || provider === "microsoft" || provider === "github") {
     window.location.href =
-      window.self === window.top ? `/api/oauth/start?provider=${provider}` : "/?login_error=open_in_new_tab";
+      window.self === window.top ? `/api/oauth/start?provider=${provider}&next=${encodeURIComponent(returnTo)}` : "/?login_error=open_in_new_tab";
     return;
   }
   const oauthPortalUrl = window.__MANUS_CONFIG__?.oauthPortalUrl;
@@ -59,7 +59,7 @@ export const startLogin = (provider?: "manus" | "google" | "microsoft" | "github
 
   const nonce = crypto.randomUUID();
   document.cookie = `${OAUTH_STATE_COOKIE}=${nonce}; Path=/; Max-Age=1800; SameSite=None; Secure`;
-  const state = encodeOAuthState({ redirectUri, nonce });
+  const state = encodeOAuthState({ redirectUri, nonce, returnTo });
 
   const url = new URL(`${oauthPortalUrl}/app-auth`);
   url.searchParams.set("appId", appId);

@@ -1,13 +1,20 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
-import { InsertUser, users } from "../drizzle/schema";
-import { ENV } from './_core/env';
+import {
+  connectedAccounts,
+  InsertUser,
+  libraryAvatars,
+  notificationLogs,
+  orderEvents,
+  orders,
+  reviews,
+  userAddresses,
+  users,
+  wishlistItems,
+} from "../drizzle/schema";
+import { ENV } from "./_core/env";
 
-// The managed database closes a connection after about 340 seconds without
-// traffic, and TCP keep-alive does not prevent it. Keep this pool when changing
-// the file: it closes idle connections first, so a request after a quiet period
-// does not pick up a connection the server already dropped.
 const IDLE_TIMEOUT_MS = 240_000;
 const CONNECTION_LOST_CODES = new Set(["PROTOCOL_CONNECTION_LOST", "ECONNRESET", "EPIPE"]);
 
@@ -25,13 +32,10 @@ function createDb(uri: string) {
   const pool = mysql.createPool({
     uri,
     connectionLimit: 10,
-    // mysql2 closes idle connections only when maxIdle is below connectionLimit.
     maxIdle: 5,
     idleTimeout: IDLE_TIMEOUT_MS,
   });
 
-  // Retry a read once on another connection when its connection was lost.
-  // Writes are not retried: a lost connection cannot tell whether they applied.
   for (const method of ["query", "execute"] as const) {
     const run = pool[method].bind(pool) as (...args: unknown[]) => Promise<unknown>;
     const runWithRetry = async (...args: unknown[]) => {
@@ -50,7 +54,6 @@ function createDb(uri: string) {
 
 let _db: ReturnType<typeof createDb> | null = null;
 
-// Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
@@ -69,6 +72,13 @@ function getAffectedRows(result: unknown): number {
   return typeof affectedRows === "number" ? affectedRows : 0;
 }
 
+function getInsertId(result: unknown): number {
+  const header = Array.isArray(result) ? result[0] : result;
+  const insertId = (header as { insertId?: unknown } | null)?.insertId;
+  const normalized = typeof insertId === "bigint" ? Number(insertId) : Number(insertId);
+  return Number.isSafeInteger(normalized) ? normalized : 0;
+}
+
 function isDuplicateEntryError(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
@@ -83,31 +93,19 @@ function safeDbErrorCode(error: unknown): string {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
     const candidate = current as { code?: unknown; errno?: unknown; cause?: unknown };
-    if (typeof candidate.code === "string" && /^[A-Z0-9_]{1,40}$/.test(candidate.code)) {
-      return candidate.code;
-    }
-    if (typeof candidate.errno === "number" && Number.isInteger(candidate.errno)) {
-      return `ERRNO_${candidate.errno}`;
-    }
+    if (typeof candidate.code === "string" && /^[A-Z0-9_]{1,40}$/.test(candidate.code)) return candidate.code;
+    if (typeof candidate.errno === "number" && Number.isInteger(candidate.errno)) return `ERRNO_${candidate.errno}`;
     current = candidate.cause;
   }
   return "UNKNOWN";
 }
 
-function buildUserWrite(user: InsertUser): {
-  values: InsertUser;
-  updateSet: Record<string, unknown>;
-} {
-  if (!user.openId) {
-    throw new Error("User openId is required for upsert");
-  }
+function buildUserWrite(user: InsertUser): { values: InsertUser; updateSet: Record<string, unknown> } {
+  if (!user.openId) throw new Error("User openId is required for upsert");
 
-  const values: InsertUser = {
-    openId: user.openId,
-  };
+  const values: InsertUser = { openId: user.openId };
   const updateSet: Record<string, unknown> = {};
-
-  const textFields = ["name", "email", "loginMethod", "teamRole"] as const;
+  const textFields = ["name", "email", "loginMethod", "teamRole", "avatarUrl", "avatarDisplayName"] as const;
   type TextField = (typeof textFields)[number];
 
   const assignNullable = (field: TextField) => {
@@ -117,9 +115,20 @@ function buildUserWrite(user: InsertUser): {
     values[field] = normalized;
     updateSet[field] = normalized;
   };
-
   textFields.forEach(assignNullable);
 
+  if (user.phone !== undefined) {
+    values.phone = user.phone ?? null;
+    updateSet.phone = user.phone ?? null;
+  }
+  if (user.phoneVerified !== undefined) {
+    values.phoneVerified = user.phoneVerified;
+    updateSet.phoneVerified = user.phoneVerified;
+  }
+  if (user.accountRole !== undefined) {
+    values.accountRole = user.accountRole;
+    updateSet.accountRole = user.accountRole;
+  }
   if (user.lastSignedIn !== undefined) {
     values.lastSignedIn = user.lastSignedIn;
     updateSet.lastSignedIn = user.lastSignedIn;
@@ -128,17 +137,13 @@ function buildUserWrite(user: InsertUser): {
     values.role = user.role;
     updateSet.role = user.role;
   } else if (user.openId === ENV.ownerOpenId) {
-    values.role = 'admin';
-    updateSet.role = 'admin';
+    values.role = "admin";
+    updateSet.role = "admin";
+    values.accountRole = "ADMIN";
+    updateSet.accountRole = "ADMIN";
   }
-
-  if (!values.lastSignedIn) {
-    values.lastSignedIn = new Date();
-  }
-
-  if (Object.keys(updateSet).length === 0) {
-    updateSet.lastSignedIn = new Date();
-  }
+  if (!values.lastSignedIn) values.lastSignedIn = new Date();
+  if (Object.keys(updateSet).length === 0) updateSet.lastSignedIn = new Date();
 
   return { values, updateSet };
 }
@@ -146,37 +151,24 @@ function buildUserWrite(user: InsertUser): {
 export async function upsertUser(user: InsertUser): Promise<void> {
   const { values, updateSet } = buildUserWrite(user);
   const db = await getDb();
-  if (!db) {
-    throw new Error("Database is not available");
-  }
-
+  if (!db) throw new Error("Database is not available");
   try {
-    await db.insert(users).values(values).onDuplicateKeyUpdate({
-      set: updateSet,
-    });
+    await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
   } catch (error) {
     console.error(`[Database] Failed to upsert user (${safeDbErrorCode(error)})`);
     throw error;
   }
 }
 
-// First-time JWT/Preview sync: insert only when absent so a concurrent OAuth or
-// first sync on another instance is never overwritten.
-export async function createUserIfAbsent(
-  user: InsertUser,
-): Promise<{ inserted: boolean }> {
+export async function createUserIfAbsent(user: InsertUser): Promise<{ inserted: boolean }> {
   const { values } = buildUserWrite(user);
   const db = await getDb();
-  if (!db) {
-    throw new Error("Database is not available");
-  }
+  if (!db) throw new Error("Database is not available");
   try {
     await db.insert(users).values(values);
     return { inserted: true };
   } catch (error) {
-    if (isDuplicateEntryError(error)) {
-      return { inserted: false };
-    }
+    if (isDuplicateEntryError(error)) return { inserted: false };
     console.error(`[Database] Failed to create user (${safeDbErrorCode(error)})`);
     throw error;
   }
@@ -188,15 +180,10 @@ export async function getUserByOpenId(openId: string) {
     console.warn("[Database] Cannot get user: database not available");
     return undefined;
   }
-
   const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
-
   return result.length > 0 ? result[0] : undefined;
 }
 
-// Conditional role update: called only when teamRole changes or 401 clears it,
-// so unchanged refreshes never write DB or invalidate other instances' TTL.
-// The existing unique openId bounds this update to at most one row.
 export async function updateUserTeamRole(
   openId: string,
   expectedRole: string | null,
@@ -212,4 +199,263 @@ export async function updateUserTeamRole(
   return { updated: getAffectedRows(result) === 1 };
 }
 
-// TODO: add feature queries here as your schema grows.
+export async function updateUserProfile(
+  openId: string,
+  input: { name: string; phone?: string | null; avatarUrl?: string | null },
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.update(users).set({
+    name: input.name,
+    phone: input.phone ?? null,
+    avatarUrl: input.avatarUrl ?? null,
+  }).where(eq(users.openId, openId));
+  return getUserByOpenId(openId);
+}
+
+export async function getUserByConnectedAccount(provider: string, providerOpenId: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db
+    .select({ user: users, account: connectedAccounts })
+    .from(connectedAccounts)
+    .innerJoin(users, eq(users.id, connectedAccounts.userId))
+    .where(and(eq(connectedAccounts.provider, provider), eq(connectedAccounts.providerOpenId, providerOpenId)))
+    .limit(1);
+  return result[0]?.user;
+}
+
+export async function linkConnectedAccount(
+  ownerOpenId: string,
+  provider: string,
+  providerOpenId: string,
+  email?: string | null,
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const owner = await getUserByOpenId(ownerOpenId);
+  if (!owner) throw new Error("USER_NOT_FOUND");
+  const existing = await db.select().from(connectedAccounts).where(and(
+    eq(connectedAccounts.provider, provider),
+    eq(connectedAccounts.providerOpenId, providerOpenId),
+  )).limit(1);
+  if (existing[0] && existing[0].userId !== owner.id) throw new Error("ACCOUNT_ALREADY_LINKED");
+  if (existing[0]) {
+    await db.update(connectedAccounts).set({ email: email ?? null }).where(eq(connectedAccounts.id, existing[0].id));
+    return existing[0];
+  }
+  const inserted = await db.insert(connectedAccounts).values({
+    userId: owner.id,
+    provider,
+    providerOpenId,
+    email: email ?? null,
+  });
+  const insertedId = (inserted as { insertId?: number }).insertId;
+  return insertedId ? (await db.select().from(connectedAccounts).where(eq(connectedAccounts.id, insertedId)).limit(1))[0] : undefined;
+}
+
+export async function getConnectedAccounts(openId: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const user = await getUserByOpenId(openId);
+  if (!user) return [];
+  return db.select().from(connectedAccounts).where(eq(connectedAccounts.userId, user.id)).orderBy(desc(connectedAccounts.linkedAt));
+}
+
+export async function unlinkConnectedAccount(openId: string, provider: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+  const accounts = await getConnectedAccounts(openId);
+  if (accounts.length <= 1 && user.loginMethod === provider) throw new Error("PRIMARY_ACCOUNT");
+  await db.delete(connectedAccounts).where(and(eq(connectedAccounts.userId, user.id), eq(connectedAccounts.provider, provider)));
+}
+
+export type AddressInput = {
+  label: string;
+  region: string;
+  city: string;
+  street: string;
+  building: string;
+  postalCode?: string | null;
+  isDefault?: boolean;
+};
+
+export async function listAddresses(openId: string) {
+  const db = await getDb();
+  if (!db) return [];
+  const user = await getUserByOpenId(openId);
+  if (!user) return [];
+  return db.select().from(userAddresses).where(eq(userAddresses.userId, user.id)).orderBy(desc(userAddresses.isDefault), desc(userAddresses.updatedAt));
+}
+
+export async function addAddress(openId: string, input: AddressInput) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+  if (input.isDefault) await db.update(userAddresses).set({ isDefault: false }).where(eq(userAddresses.userId, user.id));
+  await db.insert(userAddresses).values({ ...input, userId: user.id, postalCode: input.postalCode ?? null, isDefault: input.isDefault ?? false });
+  return listAddresses(openId);
+}
+
+export async function updateAddress(openId: string, id: number, input: AddressInput) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+  if (input.isDefault) await db.update(userAddresses).set({ isDefault: false }).where(eq(userAddresses.userId, user.id));
+  await db.update(userAddresses).set({ ...input, postalCode: input.postalCode ?? null, isDefault: input.isDefault ?? false }).where(and(eq(userAddresses.id, id), eq(userAddresses.userId, user.id)));
+  return listAddresses(openId);
+}
+
+export async function setDefaultAddress(openId: string, id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+  await db.update(userAddresses).set({ isDefault: false }).where(eq(userAddresses.userId, user.id));
+  await db.update(userAddresses).set({ isDefault: true }).where(and(eq(userAddresses.id, id), eq(userAddresses.userId, user.id)));
+  return listAddresses(openId);
+}
+
+export async function deleteAddress(openId: string, id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+  await db.delete(userAddresses).where(and(eq(userAddresses.id, id), eq(userAddresses.userId, user.id)));
+  return listAddresses(openId);
+}
+
+export async function saveLibraryAvatar(openId: string, input: { displayName: string; skinTone: string; hairColor: string; outfitColor: string }) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+  await db.insert(libraryAvatars).values({ userId: user.id, ...input }).onDuplicateKeyUpdate({ set: input });
+  await db.update(users).set({ avatarDisplayName: input.displayName }).where(eq(users.id, user.id));
+  return db.select().from(libraryAvatars).where(eq(libraryAvatars.userId, user.id)).limit(1).then(rows => rows[0]);
+}
+
+export async function createTestOrder(
+  openId: string,
+  input: { region: string; totalAmount: number; paymentMethod: string; phone: string },
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+
+  const orderNumber = `BL-${new Date().getFullYear()}-${Date.now().toString().slice(-8)}`;
+  const inserted = await db.insert(orders).values({
+    userId: user.id,
+    orderNumber,
+    status: "RECEIVED",
+    paymentStatus: "TEST_PAID",
+    totalAmount: input.totalAmount,
+    currency: "UZS",
+    region: input.region,
+  });
+  const orderId = getInsertId(inserted);
+  if (!Number.isInteger(orderId) || orderId <= 0) throw new Error("ORDER_CREATE_FAILED");
+  await db.insert(orderEvents).values({
+    orderId,
+    status: "RECEIVED",
+    label: "Order placed",
+    note: `Sandbox payment confirmed via ${input.paymentMethod}. No real charge was made.`,
+  });
+  void import("./notifications").then(({ notifyOrderCreated }) => notifyOrderCreated({
+    orderId,
+    orderNumber,
+    phone: input.phone,
+    region: input.region,
+    totalAmount: input.totalAmount,
+    currency: "UZS",
+    paymentMethod: input.paymentMethod,
+  }));
+  return db.select().from(orders).where(eq(orders.id, orderId)).limit(1).then(rows => rows[0]);
+}
+
+export async function createNotificationLog(input: {
+  orderId: number;
+  provider: string;
+  status: string;
+  recipientMasked?: string | null;
+  attempts?: number;
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const inserted = await db.insert(notificationLogs).values({
+    orderId: input.orderId,
+    provider: input.provider,
+    status: input.status,
+    recipientMasked: input.recipientMasked ?? null,
+    attempts: input.attempts ?? 1,
+  });
+  const id = getInsertId(inserted);
+  return db.select().from(notificationLogs).where(eq(notificationLogs.id, id)).limit(1).then(rows => rows[0]);
+}
+
+export async function markNotificationSent(id: number, providerMessageId?: string | null) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.update(notificationLogs).set({
+    status: "SENT",
+    providerMessageId: providerMessageId ?? null,
+    errorCode: null,
+    errorMessage: null,
+    httpStatus: null,
+    sentAt: new Date(),
+  }).where(eq(notificationLogs.id, id));
+}
+
+export async function markNotificationFailed(
+  id: number,
+  input: { errorCode?: string | null; errorMessage?: string | null; httpStatus?: number | null },
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.update(notificationLogs).set({
+    status: "FAILED",
+    errorCode: input.errorCode ?? null,
+    errorMessage: input.errorMessage ?? null,
+    httpStatus: input.httpStatus ?? null,
+  }).where(eq(notificationLogs.id, id));
+}
+
+export async function listNotificationLogs(limit = 100) {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(notificationLogs).orderBy(desc(notificationLogs.createdAt)).limit(Math.min(Math.max(limit, 1), 500));
+}
+
+export async function getProfileData(openId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const user = await getUserByOpenId(openId);
+  if (!user) throw new Error("USER_NOT_FOUND");
+  const [accounts, addresses, wishlist, userReviews, avatar, userOrders] = await Promise.all([
+    getConnectedAccounts(openId),
+    listAddresses(openId),
+    db.select().from(wishlistItems).where(eq(wishlistItems.userId, user.id)).orderBy(desc(wishlistItems.createdAt)),
+    db.select().from(reviews).where(eq(reviews.userId, user.id)).orderBy(desc(reviews.createdAt)),
+    db.select().from(libraryAvatars).where(eq(libraryAvatars.userId, user.id)).limit(1).then(rows => rows[0] ?? null),
+    db.select().from(orders).where(eq(orders.userId, user.id)).orderBy(desc(orders.createdAt)),
+  ]);
+  const ordersWithEvents = await Promise.all(userOrders.map(async order => ({
+    ...order,
+    events: await db.select().from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt),
+  })));
+  return { user, accounts, addresses, wishlist, reviews: userReviews, avatar, orders: ordersWithEvents };
+}
+
+export async function updateUserTeamRoleLegacy(
+  openId: string,
+  expectedRole: string | null,
+  teamRole: string | null,
+  lastSignedIn: Date,
+) {
+  return updateUserTeamRole(openId, expectedRole, teamRole, lastSignedIn);
+}

@@ -45,6 +45,8 @@ export interface GetUserInfoResponse {
   emailVerified?: boolean | null;
   /** The provider used to sign in: manus, google, microsoft or github. */
   loginProvider?: string | null;
+  /** Optional provider profile image URL when the identity provider supplies one. */
+  picture?: string | null;
   platform?: string | null;
   loginMethod?: string | null;
   teamRole?: string | null;
@@ -73,6 +75,8 @@ export interface GetUserInfoWithJwtResponse {
   emailVerified?: boolean | null;
   /** The provider used to sign in: manus, google, microsoft or github. */
   loginProvider?: string | null;
+  /** Optional provider profile image URL when the identity provider supplies one. */
+  picture?: string | null;
   platform?: string | null;
   loginMethod?: string | null;
   teamRole?: string | null;
