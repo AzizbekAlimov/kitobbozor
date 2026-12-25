@@ -180,7 +180,7 @@ export default function AvatarStudio({
     resize();
 
     const loader = new GLTFLoader();
-    const modelPath = `/models/avatar-${gender}.glb`;
+    const modelPath = gender === "male" ? "/models/avatar-male-rigged.glb" : "/models/avatar-female.glb";
     setStatus("loading");
     loader.load(
       modelPath,
